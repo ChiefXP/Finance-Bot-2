@@ -51,9 +51,14 @@ with scrape_tab:
         if err: st.error(err)
     q_name = st.text_input("Filter by name").lower()
     max_p = st.number_input("Max price ($)", min_value=0.0, value=100.0, step=5.0)
-    for i, r in enumerate(p for p in st.session_state.scraped if q_name in p["name"].lower() and p["price"] <= max_p):
+    filtered = [p for p in st.session_state.scraped if q_name in p["name"].lower() and p["price"] <= max_p]
+    for r in filtered:
         st.write(f"**{r['name']}** — ${r['price']:.2f} ({r['availability']})")
-        if st.button("Save", key=f"s_{i}"): db_op("save", r["name"], r)
+    selected = st.multiselect("Select products to save", [r["name"] for r in filtered])
+    if st.button("Save Selected"):
+        for r in filtered:
+            if r["name"] in selected: db_op("save", r["name"], r)
+        st.success(f"Saved {len(selected)} product(s)")
 
 with db_tab:
     search = st.text_input("Search saved").lower()
