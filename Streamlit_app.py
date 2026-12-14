@@ -1,7 +1,7 @@
 import csv, os, re, shelve, requests
-from bs4 import BeautifulSoup
 from groq import Groq
 import streamlit as st
+from bs4 import BeautifulSoup
 
 # --- 1. CONFIG, SECRETS, AND CONSTANTS ---
 st.set_page_config(page_title="ishowfinance", layout="wide")
