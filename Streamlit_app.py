@@ -6,10 +6,9 @@ URL="https://en.wikipedia.org/wiki/List_of_S%26P_500_companies"
 ss=st.session_state;ss.setdefault("m",[]);ss.setdefault("s",[])
 cli=Groq(api_key=st.secrets["GROQ_API_KEY"])if"GROQ_API_KEY"in st.secrets else None
 
-def db(m="r",k=None,v=None):
+def db(k=None,v=None):
  with shelve.open("finance_db")as d:
-  if m=="w":d[k]=v
-  elif m=="d":d.pop(k,0)
+  if k:d[k]=v
   return dict(d)
 
 def scrape():
@@ -39,15 +38,10 @@ with t2:
  sel=st.multiselect("Select",[x["ticker"]for x in fl])
  if st.button("Save Selected"):
   for x in fl:
-   if x["ticker"]in sel:db("w",x["ticker"],x)
+   if x["ticker"]in sel:db(x["ticker"],x)
 
 with t3:
  q=st.text_input("Search").lower()
- t,co,se,fd=st.text_input("Ticker").upper(),st.text_input("Company"),st.text_input("Sector"),st.text_input("Founded","N/A")
- c1,c2,c3=st.columns(3)
- if c1.button("Add")and re.match(r"^[A-Z]{1,5}(\.[A-Z])?$",t):db("w",t,{"ticker":t,"company":co,"sector":se,"founded":fd})
- if c2.button("Update")and t in db():db("w",t,{"ticker":t,"company":co,"sector":se,"founded":fd})
- if c3.button("Delete"):db("d",t)
  st.json({k:v for k,v in db().items()if q in f"{k}{v}".lower()})
 
 with t4:
