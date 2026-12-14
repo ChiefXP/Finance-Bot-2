@@ -1,110 +1,76 @@
-import csv, os, re, shelve, requests
+import csv, io, re, shelve, requests
 import streamlit as st
 from bs4 import BeautifulSoup
 from groq import Groq
 
-URL = "https://en.wikipedia.org/wiki/List_of_S%26P_500_companies"
-DB, CSV = "finance_db", "finance_records.csv"
-RULES = {"hello": "Hello! How can I assist you?", "what is a budget?": "A budget tracks income, savings, and expenses."}
-TICKER = re.compile(r"^[A-Z]{1,5}(\.[A-Z])?$")  # regex 1: validate a ticker
-YEAR = re.compile(r"\d{4}")                      # regex 2: extract a year
+URL, DB, CSV = "https://books.toscrape.com/", "products_db", "products.csv"
+client = Groq(api_key=st.secrets["GROQ_API_KEY"]) if "GROQ_API_KEY" in st.secrets else None
 
-try:
-    client = Groq(api_key=st.secrets["GROQ_API_KEY"])
-except Exception:
-    client = None
+def db_op(action="load", key=None, rec=None):
+    with shelve.open(DB) as db:
+        if action == "save": db[key] = rec
+        elif action == "delete": db.pop(key, None)
+        return dict(db)
 
 def scrape():
-    """Returns a tuple: (list of 10 records, error message or None)."""
     try:
-        r = requests.get(URL, headers={"User-Agent": "IT140Bot/1.0"}, timeout=10)
-        r.raise_for_status()
-        rows = BeautifulSoup(r.text, "html.parser").find("table", id="constituents").find_all("tr")[1:11]
-        records = []
-        for row in rows:
-            c = [td.get_text(strip=True) for td in row.find_all("td")]
-            records.append({"ticker": c[0], "company": c[1], "sector": c[2], "founded": (YEAR.findall(c[7]) or ["N/A"])[0]})
-        return records, None
+        soup = BeautifulSoup(requests.get(URL, timeout=10).text, "html.parser")
+        return [{"name": p.h3.a["title"],
+                 "price": float(re.findall(r"\d+\.\d+", p.select_one(".price_color").text)[0]),
+                 "availability": p.select_one(".instock").get_text(strip=True)}
+                for p in soup.select("article.product_pod")], None
     except Exception as e:
         return [], f"Scrape error: {e}"
 
-def save(key, rec):
-    with shelve.open(DB) as db:
-        db[key] = rec
-
-def load():
-    with shelve.open(DB) as db:
-        return dict(db)
-
-def update(key, changes):
-    with shelve.open(DB) as db:
-        if key in db:
-            rec = db[key]
-            rec.update(changes)
-            db[key] = rec
-
-def remove(key):
-    with shelve.open(DB) as db:
-        if key in db:
-            del db[key]
+def to_csv(rows):
+    buf = io.StringIO()
+    w = csv.DictWriter(buf, fieldnames=["name", "price", "availability"])
+    w.writeheader(); w.writerows(rows)
+    return buf.getvalue()
 
 def reply(q, saved, scraped):
-    if q.strip().lower() in RULES:
-        return RULES[q.strip().lower()]
-    if not client:
-        return "Missing GROQ_API_KEY in secrets."
-    try:
-        r = client.chat.completions.create(model="openai/gpt-oss-20b", messages=[
-            {"role": "system", "content": f"Blunt finance bot. Saved: {list(saved.values())[:10]} Scraped: {scraped[:10]}"},
-            {"role": "user", "content": q}])
-        return r.choices[0].message.content
-    except Exception as e:
-        return f"AI error: {e}"
+    if not client: return "Missing GROQ_API_KEY in secrets."
+    ctx = f"Saved: {list(saved.values())}\nScraped: {scraped}"
+    r = client.chat.completions.create(model="openai/gpt-oss-20b", messages=[
+        {"role": "system", "content": f"Product assistant. Use only this data:\n{ctx}"},
+        {"role": "user", "content": q}])
+    return r.choices[0].message.content
 
-st.title("ishowfinance")
+st.title("Product Tracker")
 st.session_state.setdefault("msgs", [])
 st.session_state.setdefault("scraped", [])
-chat_tab, scrape_tab, db_tab, csv_tab = st.tabs(["Chat", "Scrape", "Database", "CSV"])
+chat_tab, scrape_tab, db_tab, csv_tab = st.tabs(["Chat", "Scrape", "Database", "Export"])
 
 with chat_tab:
     for m in st.session_state.msgs:
-        st.write(f"{m['role']}: {m['content']}")
+        st.chat_message(m["role"]).write(m["content"])
 
 with scrape_tab:
     if st.button("Scrape / Refresh"):
         st.session_state.scraped, err = scrape()
-        if err:
-            st.error(err)
-    for i, rec in enumerate(st.session_state.scraped):
-        st.write(rec, "Valid ticker:", bool(TICKER.match(rec["ticker"])))
-        if st.button("Save", key=i):
-            save(rec["ticker"], rec)
+        if err: st.error(err)
+    q_name = st.text_input("Filter by name").lower()
+    max_p = st.number_input("Max price ($)", min_value=0.0, value=100.0, step=5.0)
+    for i, r in enumerate(p for p in st.session_state.scraped if q_name in p["name"].lower() and p["price"] <= max_p):
+        st.write(f"**{r['name']}** — ${r['price']:.2f} ({r['availability']})")
+        if st.button("Save", key=f"s_{i}"): db_op("save", r["name"], r)
 
 with db_tab:
-    key = st.text_input("Ticker").upper()
-    company = st.text_input("Company")
-    if st.button("Create") and TICKER.match(key):
-        save(key, {"ticker": key, "company": company})
-    if st.button("Update"):
-        update(key, {"company": company})
-    if st.button("Delete"):
-        remove(key)
-    st.json(load())
+    search = st.text_input("Search saved").lower()
+    name = st.text_input("Product Name")
+    price = st.number_input("Price ($)", min_value=0.0, step=1.0)
+    stock = st.text_input("Availability", value="In stock")
+    c1, c2, c3 = st.columns(3)
+    if c1.button("Add") and name: db_op("save", name, {"name": name, "price": price, "availability": stock})
+    if c2.button("Update") and name in db_op(): db_op("save", name, {"name": name, "price": price, "availability": stock})
+    if c3.button("Delete") and name: db_op("delete", name)
+    st.json({k: v for k, v in db_op().items() if search in k.lower()})
 
 with csv_tab:
-    if st.button("Export CSV"):
-        with open(CSV, "w", newline="", encoding="utf-8") as f:
-            w = csv.writer(f)
-            w.writerow(["ticker", "company"])
-            for k, r in load().items():
-                w.writerow([k, r["company"]])
-    if st.button("Read CSV"):
-        if os.path.exists(CSV):
-            with open(CSV, encoding="utf-8") as f:
-                st.text(f.read())
-        else:
-            st.text("CSV not found.")
+    data = to_csv(db_op().values())
+    if st.button("Save CSV to Disk"): open(CSV, "w", encoding="utf-8").write(data)
+    st.download_button("Download CSV", data, file_name=CSV, mime="text/csv")
 
-if q := st.chat_input("Ask ishowfinance..."):
-    st.session_state.msgs += [{"role": "user", "content": q}, {"role": "assistant", "content": reply(q, load(), st.session_state.scraped)}]
+if q := st.chat_input("Ask about products..."):
+    st.session_state.msgs += [{"role": "user", "content": q}, {"role": "assistant", "content": reply(q, db_op(), st.session_state.scraped)}]
     st.rerun()
