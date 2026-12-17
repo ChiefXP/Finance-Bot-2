@@ -8,7 +8,7 @@ import streamlit as st
 from bs4 import BeautifulSoup
 from groq import Groq
 
-st.title("ishowspeed 2.0")
+st.title("ishowfinance 2.0")
 st.session_state.setdefault("messages", [])
 st.session_state.setdefault("scraped", [])
 
