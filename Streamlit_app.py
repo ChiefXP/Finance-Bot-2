@@ -91,12 +91,10 @@ def to_csv(rows):
     return buf.getvalue()
 
 def ask_bot(question, saved, scraped):
+    if not question or not isinstance(question, str):
+        return "Please enter a valid question."
     cleaned = question.strip().lower()
-    if cleaned in RULE_RESPONSES:
-        return RULE_RESPONSES[cleaned]
-    if not client:
-        return "Missing GROQ_API_KEY in secrets."
-
+    
     context = f"Saved stocks: {list(saved.values())}\nScraped stocks: {scraped}"
     try:
         result = client.chat.completions.create(
