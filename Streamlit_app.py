@@ -180,3 +180,9 @@ with export_tab:
 
 if prompt := st.chat_input("Ask ishowfinance 2.0 about your financial future...."):
     answer = ask_bot(prompt, load_stocks(), st.session_state.scraped)
+    
+if prompt := st.chat_input("Ask ishowspeed 2.0 about stocks or financial planning..."):
+    answer = ask_bot(prompt, load_stocks(), st.session_state.scraped)
+    st.session_state.messages.append({"role": "user", "content": prompt})
+    st.session_state.messages.append({"role": "assistant", "content": answer})
+    st.rerun()
