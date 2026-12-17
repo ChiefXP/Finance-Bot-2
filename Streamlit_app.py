@@ -8,6 +8,10 @@ import streamlit as st
 from bs4 import BeautifulSoup
 from groq import Groq
 
+st.title("ishowfinance 2.0")
+st.session_state.setdefault("messages", [])
+st.session_state.setdefault("scraped", [])
+
 URLS = {
     "S&P 500": "https://en.wikipedia.org/wiki/List_of_S%26P_500_companies",
     "Dow Jones": "https://en.wikipedia.org/wiki/Dow_Jones_Industrial_Average",
@@ -18,11 +22,9 @@ URLS = {
 DB_FILE = "finance_db"
 CSV_FILE = "finance_records.csv"
 
-# Regex 1: stock ticker (1-5 uppercase letters, optional .X); Regex 2: numbers/percentages in text
 TICKER_PATTERN = re.compile(r"^[A-Z]{1,5}(\.[A-Z])?$")
 STAT_PATTERN = re.compile(r"\b\d+(?:\.\d+)?%?")
 
-# Simple rule-based replies checked before calling Groq
 RULE_RESPONSES = {
     "hello": "Hello! Ask me about stocks, budgets, or your saved records.",
     "hi": "Hi there! Ask me about stocks or financial planning.",
@@ -32,16 +34,13 @@ RULE_RESPONSES = {
 api_key = st.secrets.get("GROQ_API_KEY")
 client = Groq(api_key=api_key) if api_key else None
 
-
 def save_stock(ticker, record):
     with shelve.open(DB_FILE) as db:
         db[ticker] = record
 
-
 def load_stocks():
     with shelve.open(DB_FILE) as db:
         return dict(db)
-
 
 def update_stock(ticker, new_details):
     with shelve.open(DB_FILE) as db:
@@ -52,14 +51,12 @@ def update_stock(ticker, new_details):
             return True
     return False
 
-
 def delete_stock(ticker):
     with shelve.open(DB_FILE) as db:
         if ticker in db:
             del db[ticker]
             return True
     return False
-
 
 def scrape_stocks(source_name):
     url = URLS[source_name]
@@ -86,14 +83,12 @@ def scrape_stocks(source_name):
     except Exception as e:
         return [], f"Scrape error: {e}"
 
-
 def to_csv(rows):
     buf = io.StringIO()
     writer = csv.DictWriter(buf, fieldnames=["ticker", "details", "source"], extrasaction="ignore")
     writer.writeheader()
     writer.writerows(rows)
     return buf.getvalue()
-
 
 def ask_bot(question, saved, scraped):
     cleaned = question.strip().lower()
@@ -117,11 +112,6 @@ def ask_bot(question, saved, scraped):
         return result.choices[0].message.content
     except Exception as e:
         return f"AI error: {e}"
-
-
-st.title("ishowspeed 2.0")
-st.session_state.setdefault("messages", [])
-st.session_state.setdefault("scraped", [])
 
 chat_tab, scrape_tab, db_tab, export_tab = st.tabs(["Chat", "Stocks", "Database", "Export"])
 
@@ -188,8 +178,5 @@ with export_tab:
 
     st.download_button("Download CSV", csv_text, file_name=CSV_FILE, mime="text/csv")
 
-if prompt := st.chat_input("Ask ishowspeed 2.0 about stocks or financial planning..."):
+if prompt := st.chat_input("Ask ishowfinance 2.0 about your financial future...."):
     answer = ask_bot(prompt, load_stocks(), st.session_state.scraped)
-    st.session_state.messages.append({"role": "user", "content": prompt})
-    st.session_state.messages.append({"role": "assistant", "content": answer})
-    st.rerun()
